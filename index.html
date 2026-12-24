@@ -72,6 +72,8 @@
 
   let particles = [];
   let inDissolve = false;
+  let manualDissolve = false;
+  let animationTime = 0;
   let cycleTime = 0;
   let lastTs = 0;
 
@@ -185,12 +187,10 @@
 
   window.addEventListener('click', () => {
     enableGyro();
-    if (!inDissolve && cycleTime > 1.2) {
+    // Dissolving is now an intentional action, never an automatic cycle.
+    if (!manualDissolve && !inDissolve) {
+      manualDissolve = true;
       cycleTime = DISSOLVE_START;
-    } else if (inDissolve && cycleTime > DISSOLVE_START + 0.5) {
-      inDissolve = false;
-      particles = [];
-      cycleTime = 0;
     }
   });
 
@@ -512,16 +512,21 @@
     tiltX += (targetTiltX - tiltX) * Math.min(1, dt * 6);
     tiltY += (targetTiltY - tiltY) * Math.min(1, dt * 6);
 
-    cycleTime += dt;
-    if (cycleTime >= CYCLE_SEC) {
-      cycleTime = 0;
-      inDissolve = false;
-      particles = [];
+    animationTime += dt;
+
+    if (manualDissolve) {
+      cycleTime += dt;
+      if (cycleTime >= CYCLE_SEC) {
+        manualDissolve = false;
+        cycleTime = 0;
+        inDissolve = false;
+        particles = [];
+      }
     }
 
-    if (cycleTime < DISSOLVE_START) {
+    if (!manualDissolve) {
       inDissolve = false;
-      renderScene(cycleTime, true, null, dt);
+      renderScene(animationTime, true, null, dt);
     } else {
       if (!inDissolve) {
         if (particles.length === 0) {
