@@ -76,6 +76,7 @@
   let animationTime = 0;
   let cycleTime = 0;
   let lastTs = 0;
+  let currentLotusGrowth = 0;
 
   let targetTiltX = 0, targetTiltY = 0;
   let tiltX = 0, tiltY = 0;
@@ -219,7 +220,7 @@
   // Soft, rounded real-lotus petal silhouette with gentle domed apex
   function lotusPoint(tier, i, u, v, bloom, breath) {
     const phi = (2 * Math.PI * i) / tier.k + tier.offset;
-    const len = tier.len * (1 + breath * 0.02);
+    const len = tier.len * currentLotusGrowth * (1 + breath * 0.02);
     const tilt = mix(tier.closed, tier.open, bloom);
     const angle = tilt - tier.curl * Math.pow(u, 1.6);
 
@@ -293,7 +294,10 @@
     zbuf.fill(Infinity);
     typeBuf.fill(0);
 
-    const bloom = ease((t - 0.35) / 4.2);
+    // Sequence: water first, then the floating pad, then a compact bud that blooms.
+    const padGrowth = ease((t - 1.25) / 2.35);
+    currentLotusGrowth = ease((t - 3.35) / 2.15);
+    const bloom = ease((t - 5.65) / 4.25);
     const breath = Math.sin(t * 1.4);
     const yaw = 0.22 + tiltX;
     const pitch = clamp(0.42 + tiltY, 0.24, 0.78);
@@ -338,14 +342,15 @@
       }
     }
 
-    const padY = -0.14 + Math.sin(t * 1.55) * 0.01;
-    const padR = 1.18;
+    const padY = -0.14 + Math.sin(t * 1.55) * 0.01 + (1 - padGrowth) * 0.16;
+    const padR = 1.18 * padGrowth;
     const notchAngle = Math.PI * 0.36;
     for (let ri = 3; ri <= 29; ri++) {
       const rn = ri / 29;
       const r = rn * padR;
       const cnt = Math.max(14, Math.round(96 * rn));
       for (let ai = 0; ai < cnt; ai++) {
+        if (padGrowth < 0.015) continue;
         const a = (ai / cnt) * Math.PI * 2;
         const diff = Math.abs(Math.atan2(Math.sin(a - notchAngle), Math.cos(a - notchAngle)));
         if (diff < 0.25 && rn > 0.12) continue;
@@ -366,7 +371,7 @@
       }
     }
 
-    if (drawLotus) {
+    if (drawLotus && currentLotusGrowth > 0.015) {
       const uSteps = 26;
       const vSteps = 18;
       for (let ti = 0; ti < LOTUS_TIERS.length; ti++) {
@@ -405,7 +410,7 @@
         }
       }
 
-      for (let s = 0; s < 16; s++) {
+      if (currentLotusGrowth > 0.22) for (let s = 0; s < 16; s++) {
         const a = (s / 16) * Math.PI * 2 + t * 0.1;
         const ring = s % 2 === 0 ? 0.05 : 0.10;
         const [sx, sy, camZ] = project(Math.cos(a) * ring, 0.12 + (s % 2) * 0.03, Math.sin(a) * ring);
@@ -416,7 +421,8 @@
     ctx.fillStyle = '#02040a';
     ctx.fillRect(0, 0, width, height);
 
-    const intro = ease(animationTime / 5.8);
+    // Water is visible immediately; the pad, bud and petals have their own staged growth.
+    const intro = 1;
     const cx = width * 0.5;
     const cy = height * 0.46;
     const haloR = Math.min(width, height) * mix(0.24, 0.52, intro);
