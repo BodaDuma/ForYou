@@ -224,7 +224,7 @@
     const angle = tilt - tier.curl * Math.pow(u, 1.6);
 
     const profile = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.54)), 0.44);
-    const halfW = tier.wid * profile;
+    const halfW = tier.wid * profile * 0.72; // Narrow each petal to leave visible negative space between neighbors.
     const s = v * 2 - 1;
     const w = s * halfW;
 
@@ -390,7 +390,7 @@
               const dot = Math.max(0, (nr[0] * sign) * LIGHT[0] + (nr[1] * sign) * LIGHT[1] + (nr[2] * sign) * LIGHT[2]);
               const rim = Math.pow(1 - Math.min(1, Math.abs(nr[2])), 2.2) * 0.38;
               const bao = mix(0.06, 1.0, Math.pow(u, 0.72));
-              const edge = s > 0.87 ? 0.22 : 0.0;
+              const edge = s > 0.87 ? 0.10 : 0.0;
               const mid = s < 0.13 ? 0.08 : 0.0;
               const tip = Math.pow(u, 2.6) * 0.20;
               const spec = Math.pow(dot, 5.0) * 0.40;
@@ -434,53 +434,7 @@
     const startX = (width - (cols - 1) * cellW) * 0.5;
     const startY = (height - (rows - 1) * cellH) * 0.5;
 
-    function drawPetalContours() {
-      if (!drawLotus) return;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(0.9, Math.min(1.7, fontSize * 0.17));
-      ctx.strokeStyle = 'rgba(255, 190, 226, 0.88)';
-      ctx.shadowColor = 'rgba(255, 72, 166, 0.9)';
-      ctx.shadowBlur = Math.max(5, fontSize * 1.15);
-
-      const revealStart = 0.85;
-      const petalStagger = 0.105;
-      const revealDuration = 0.72;
-      let petalOrder = 0;
-
-      for (let ti = 0; ti < LOTUS_TIERS.length; ti++) {
-        const tier = LOTUS_TIERS[ti];
-        const td = ti * 0.07;
-        const localBloom = ease(clamp((bloom - td) / (1 - td * 0.7), 0, 1));
-
-        for (let i = 0; i < tier.k; i++, petalOrder++) {
-          const progress = ease(clamp(
-            (t - revealStart - petalOrder * petalStagger) / revealDuration, 0, 1
-          ));
-          if (progress <= 0) continue;
-
-          const edgeSamples = 30;
-          for (const v of [0, 1]) {
-            const visibleSamples = Math.max(2, Math.ceil(edgeSamples * progress));
-            ctx.beginPath();
-            for (let step = 0; step <= visibleSamples; step++) {
-              const u = 0.025 + 0.975 * (step / edgeSamples);
-              const p = lotusPoint(tier, i, u, v, localBloom, breath);
-              const [sx, sy] = project(p[0], p[1], p[2]);
-              const px = startX + sx * cellW;
-              const py = startY + sy * cellH;
-              if (step === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-          }
-        }
-      }
-      ctx.restore();
-    }
-
-    for (let y = 0; y < rows; y++) {
+      for (let y = 0; y < rows; y++) {
       const py = startY + y * cellH;
       const off = y * cols;
       for (let x = 0; x < cols; x++) {
@@ -532,7 +486,6 @@
     ctx.restore();
 
     ctx.drawImage(textCanvas, 0, 0, width, height);
-    drawPetalContours();
   }
 
   function spawnLotusParticles() {
