@@ -220,12 +220,12 @@
   // Soft, rounded real-lotus petal silhouette with gentle domed apex
   function lotusPoint(tier, i, u, v, bloom, breath) {
     const phi = (2 * Math.PI * i) / tier.k + tier.offset;
-    const len = tier.len * currentLotusGrowth * (1 + breath * 0.02);
+    const len = tier.len * (0.12 + 0.88 * currentLotusGrowth) * (1 + breath * 0.02);
     const tilt = mix(tier.closed, tier.open, bloom);
     const angle = tilt - tier.curl * Math.pow(u, 1.6);
 
     const profile = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.54)), 0.44);
-    const halfW = tier.wid * profile * 0.52; // Narrow petals; aligned layers preserve the same open gaps behind them.
+    const halfW = tier.wid * profile * (0.12 + 0.88 * bloom) * 0.52; // Petals begin narrow and closed, then unfold.
     const s = v * 2 - 1;
     const w = s * halfW;
 
@@ -295,9 +295,13 @@
     typeBuf.fill(0);
 
     // Sequence: water first, then the floating pad, then a compact bud that blooms.
-    const padGrowth = ease((t - 1.25) / 2.35);
-    currentLotusGrowth = ease((t - 3.35) / 2.15);
-    const bloom = ease((t - 5.65) / 4.25);
+    const padGrowth = ease((t - 0.35) / 1.45);
+    const padTravel = ease((t - 0.55) / 3.15);
+    const padCenterX = mix(-3.65, 0, padTravel);
+    const stemGrowth = ease((t - 3.15) / 2.75);
+    const budGrowth = ease((t - 5.15) / 1.35);
+    currentLotusGrowth = ease((t - 7.0) / 2.15);
+    const bloom = ease((t - 7.35) / 4.0);
     const breath = Math.sin(t * 1.4);
     const yaw = 0.22 + tiltX;
     const pitch = clamp(0.42 + tiltY, 0.24, 0.78);
@@ -342,7 +346,7 @@
       }
     }
 
-    const padY = -0.14 + Math.sin(t * 1.55) * 0.01 + (1 - padGrowth) * 0.16;
+    const padY = -0.14 + Math.sin(t * 1.55) * 0.01;
     const padR = 1.18 * padGrowth;
     const notchAngle = Math.PI * 0.36;
     for (let ri = 3; ri <= 29; ri++) {
@@ -355,7 +359,7 @@
         const diff = Math.abs(Math.atan2(Math.sin(a - notchAngle), Math.cos(a - notchAngle)));
         if (diff < 0.25 && rn > 0.12) continue;
 
-        const px = Math.cos(a) * r;
+        const px = padCenterX + Math.cos(a) * r;
         const pz = Math.sin(a) * r;
         const py = padY + Math.pow(rn, 3.4) * (0.038 + 0.010 * Math.sin(a * 10 + t));
 
@@ -371,13 +375,58 @@
       }
     }
 
-    if (drawLotus && currentLotusGrowth > 0.015) {
+    if (drawLotus && stemGrowth > 0.005) {
+      // A tapered, gently bending stem grows out of the leaf instead of appearing as a finished flower.
+      const stemTop = 0.62 * stemGrowth;
+      const stemBase = padY + 0.025;
+      const stemSteps = Math.max(2, Math.ceil(26 * stemGrowth));
+      for (let si = 0; si <= stemSteps; si++) {
+        const q = si / stemSteps;
+        const syWorld = mix(stemBase, stemTop, q);
+        const bend = Math.sin(q * Math.PI * 0.72) * 0.055;
+        const radius = mix(0.046, 0.022, q) * (0.75 + 0.25 * stemGrowth);
+        for (let ai = 0; ai < 12; ai++) {
+          const a = ai / 12 * Math.PI * 2;
+          const sxWorld = padCenterX + bend + Math.cos(a) * radius;
+          const szWorld = Math.sin(a) * radius;
+          const [sx, sy, camZ] = project(sxWorld, syWorld, szWorld);
+          const shade = 0.38 + 0.38 * Math.max(0, Math.cos(a - 0.8));
+          putCell(sx, sy, camZ, ai % 3 === 0 ? "|" : ":", padColor(shade), 3);
+        }
+      }
+
+      // The closed bud swells at the stem tip, with green sepals and a muted pink crown.
+      if (budGrowth > 0.01) {
+        const budY = stemTop + 0.10 * budGrowth;
+        const budRx = 0.105 * budGrowth;
+        const budRy = 0.235 * budGrowth;
+        const budRz = 0.105 * budGrowth;
+        for (let ui = 0; ui <= 18; ui++) {
+          const lat = -Math.PI / 2 + (ui / 18) * Math.PI;
+          for (let vi = 0; vi < 28; vi++) {
+            const lon = vi / 28 * Math.PI * 2;
+            const nx = Math.cos(lat) * Math.cos(lon);
+            const ny = Math.sin(lat);
+            const nz = Math.cos(lat) * Math.sin(lon);
+            const bx = padCenterX + nx * budRx;
+            const by = budY + ny * budRy;
+            const bz = nz * budRz;
+            const [sx, sy, camZ] = project(bx, by, bz);
+            const crown = ny > 0.28;
+            const shade = clamp(0.28 + 0.52 * Math.max(0, nx * 0.45 + ny * 0.72 + nz * 0.2), 0.08, 1);
+            putCell(sx, sy, camZ, crown ? "·" : ":", crown ? pinkColor(shade * 0.72) : padColor(shade), 1);
+          }
+        }
+      }
+    }
+
+    if (drawLotus && currentLotusGrowth > 0.005) {
       const uSteps = 26;
       const vSteps = 18;
       for (let ti = 0; ti < LOTUS_TIERS.length; ti++) {
         const tier = LOTUS_TIERS[ti];
-        const td = ti * 0.07;
-        const localBloom = ease(clamp((bloom - td) / (1 - td * 0.7), 0, 1));
+        const tierStart = [0.00, 0.19, 0.39][ti];
+        const localBloom = ease(clamp((bloom - tierStart) / (1 - tierStart), 0, 1));
 
         for (let i = 0; i < tier.k; i++) {
           for (let ui = 1; ui <= uSteps; ui++) {
@@ -410,7 +459,7 @@
         }
       }
 
-      if (currentLotusGrowth > 0.22) for (let s = 0; s < 16; s++) {
+      if (currentLotusGrowth > 0.72) for (let s = 0; s < 16; s++) {
         const a = (s / 16) * Math.PI * 2 + t * 0.1;
         const ring = s % 2 === 0 ? 0.05 : 0.10;
         const [sx, sy, camZ] = project(Math.cos(a) * ring, 0.12 + (s % 2) * 0.03, Math.sin(a) * ring);
