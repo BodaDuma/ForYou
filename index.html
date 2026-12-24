@@ -97,7 +97,8 @@
     textCanvas.height = canvas.height;
     textCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const glowScale = 0.42;
+    // Keep the glow sharper and more visible on small mobile screens.
+    const glowScale = width < 700 ? 0.58 : 0.42;
     glowCanvas.width = Math.max(1, Math.floor(width * glowScale));
     glowCanvas.height = Math.max(1, Math.floor(height * glowScale));
 
@@ -465,14 +466,23 @@
     }
 
     glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
-    glowCtx.filter = 'blur(3.5px)';
+    const mobileGlow = width < 700;
+    glowCtx.filter = mobileGlow ? 'blur(5px)' : 'blur(3.5px)';
     glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
     glowCtx.filter = 'none';
 
     ctx.save();
-    ctx.globalAlpha = 0.65;
     ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = mobileGlow ? 0.92 : 0.65;
     ctx.drawImage(glowCanvas, 0, 0, width, height);
+    if (mobileGlow) {
+      // A wider, faint bloom restores the soft pink halo on phone displays.
+      ctx.globalAlpha = 0.28;
+      glowCtx.filter = 'blur(9px)';
+      glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+      glowCtx.filter = 'none';
+      ctx.drawImage(glowCanvas, 0, 0, width, height);
+    }
     ctx.restore();
 
     ctx.drawImage(textCanvas, 0, 0, width, height);
