@@ -135,15 +135,26 @@
   let gyroEnabled = false;
   let gyroBaseBeta = null;
   let gyroBaseGamma = null;
+  let gyroSmoothBeta = null;
+  let gyroSmoothGamma = null;
 
   function onDeviceOrientation(e) {
     if (e.beta == null || e.gamma == null) return;
+
     if (gyroBaseBeta === null || gyroBaseGamma === null) {
       gyroBaseBeta = e.beta;
       gyroBaseGamma = e.gamma;
+      gyroSmoothBeta = e.beta;
+      gyroSmoothGamma = e.gamma;
     }
-    const dGamma = e.gamma - gyroBaseGamma;
-    const dBeta = e.beta - gyroBaseBeta;
+
+    // Filter sensor jitter before converting orientation into visual movement.
+    const sensorSmoothing = 0.12;
+    gyroSmoothBeta += (e.beta - gyroSmoothBeta) * sensorSmoothing;
+    gyroSmoothGamma += (e.gamma - gyroSmoothGamma) * sensorSmoothing;
+
+    const dGamma = gyroSmoothGamma - gyroBaseGamma;
+    const dBeta = gyroSmoothBeta - gyroBaseBeta;
     targetTiltX = clamp((dGamma / 28) * 0.48, -0.48, 0.48);
     targetTiltY = clamp((dBeta / 28) * 0.26, -0.24, 0.26);
   }
@@ -509,8 +520,10 @@
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
     lastTs = ts;
 
-    tiltX += (targetTiltX - tiltX) * Math.min(1, dt * 6);
-    tiltY += (targetTiltY - tiltY) * Math.min(1, dt * 6);
+    // A softer time-based follow keeps the lotus floating instead of snapping.
+    const tiltFollow = Math.min(1, dt * 3.8);
+    tiltX += (targetTiltX - tiltX) * tiltFollow;
+    tiltY += (targetTiltY - tiltY) * tiltFollow;
 
     animationTime += dt;
 
