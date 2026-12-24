@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#02040a">
+<title>&#1076;&#1083;&#1103; &#1090;&#1077;&#1073;&#1077;</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #02040a;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="????? ?? ??????? ?? ???? ? ???????"></canvas>
+<script>
+(() => {
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor('#02040a');
+      if (tg.setBackgroundColor) tg.setBackgroundColor('#02040a');
+    }
+  } catch (_) {}
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const textCanvas = document.createElement('canvas');
+  const textCtx = textCanvas.getContext('2d');
+  const glowCanvas = document.createElement('canvas');
+  const glowCtx = glowCanvas.getContext('2d');
+
+  const WORD = "foryou";
+  const CYCLE_SEC = 15.5;
+  const DISSOLVE_START = 11.2;
+
+  // 3 distinct tiers with fuller, rounded real-lotus petals
+  const LOTUS_TIERS = [
+    { k: 8, len: 0.60, wid: 0.165, closed: 0.10, open: 0.40, curl: 0.14, offset: 0.0,         y: 0.05,  baseR: 0.055 },
+    { k: 8, len: 0.82, wid: 0.215, closed: 0.16, open: 0.78, curl: 0.20, offset: 0.0, y: 0.02,  baseR: 0.075 },
+    { k: 8, len: 0.98, wid: 0.250, closed: 0.24, open: 1.18, curl: 0.16, offset: 0.0,         y: -0.01, baseR: 0.090 },
+  ];
+
+  const lx = -0.55, ly = 0.72, lz = 0.42;
+  const lLen = Math.hypot(lx, ly, lz);
+  const LIGHT = [lx / lLen, ly / lLen, lz / lLen];
+
+  let width = 0, height = 0, dpr = 1;
+  let cols = 105, rows = 116;
+  let cellW = 4.0, cellH = 6.2;
+  let fontSize = 6;
+
+  let zbuf = new Float32Array(0);
+  let chBuf = new Array(0);
+  let colBuf = new Array(0);
+  let typeBuf = new Uint8Array(0);
+
+  let particles = [];
+  let inDissolve = false;
+  let manualDissolve = false;
+  let animationTime = 0;
+  let cycleTime = 0;
+  let lastTs = 0;
+
+  let targetTiltX = 0, targetTiltY = 0;
+  let tiltX = 0, tiltY = 0;
+
+  function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+  function mix(a, b, t) { return a + (b - a) * t; }
+  function ease(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+
+    canvas.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = Math.max(1, Math.floor(height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    textCanvas.width = canvas.width;
+    textCanvas.height = canvas.height;
+    textCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Keep the glow sharper and more visible on small mobile screens.
+    const glowScale = width < 700 ? 0.58 : 0.42;
+    glowCanvas.width = Math.max(1, Math.floor(width * glowScale));
+    glowCanvas.height = Math.max(1, Math.floor(height * glowScale));
+
+    const minDim = Math.min(width, height);
+    fontSize = clamp(Math.round(minDim / 66), 6, 10);
+    cellW = fontSize * 0.66;
+    cellH = fontSize * 1.04;
+
+    cols = Math.min(168, Math.max(88, Math.floor(width / cellW)));
+    rows = Math.min(126, Math.max(64, Math.floor(height / cellH)));
+
+    const total = cols * rows;
+    zbuf = new Float32Array(total);
+    chBuf = new Array(total);
+    colBuf = new Array(total);
+    typeBuf = new Uint8Array(total);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  window.addEventListener('pointermove', (e) => {
+    const nx = (e.clientX / Math.max(1, width)) * 2 - 1;
+    const ny = (e.clientY / Math.max(1, height)) * 2 - 1;
+    targetTiltX = nx * 0.28;
+    targetTiltY = ny * 0.14;
+  }, { passive: true });
+
+  window.addEventListener('pointerleave', () => {
+    targetTiltX = 0;
+    targetTiltY = 0;
+  }, { passive: true });
+
+  // Gyroscope / Accelerometer parallax for mobile devices
+  let gyroEnabled = false;
+  let gyroBaseBeta = null;
+  let gyroBaseGamma = null;
+  let gyroSmoothBeta = null;
+  let gyroSmoothGamma = null;
+
+  function onDeviceOrientation(e) {
+    if (e.beta == null || e.gamma == null) return;
+
+    if (gyroBaseBeta === null || gyroBaseGamma === null) {
+      gyroBaseBeta = e.beta;
+      gyroBaseGamma = e.gamma;
+      gyroSmoothBeta = e.beta;
+      gyroSmoothGamma = e.gamma;
+    }
+
+    // Filter sensor jitter before converting orientation into visual movement.
+    const sensorSmoothing = 0.12;
+    gyroSmoothBeta += (e.beta - gyroSmoothBeta) * sensorSmoothing;
+    gyroSmoothGamma += (e.gamma - gyroSmoothGamma) * sensorSmoothing;
+
+    const dGamma = gyroSmoothGamma - gyroBaseGamma;
+    const dBeta = gyroSmoothBeta - gyroBaseBeta;
+    targetTiltX = clamp((dGamma / 28) * 0.48, -0.48, 0.48);
+    targetTiltY = clamp((dBeta / 28) * 0.26, -0.24, 0.26);
+  }
+
+  function enableGyro() {
+    if (gyroEnabled || typeof DeviceOrientationEvent === 'undefined') return;
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission()
+        .then((res) => {
+          if (res === 'granted') {
+            window.addEventListener('deviceorientation', onDeviceOrientation, { passive: true });
+            gyroEnabled = true;
+          }
+        })
+        .catch(() => {});
+    } else {
+      window.addEventListener('deviceorientation', onDeviceOrientation, { passive: true });
+      gyroEnabled = true;
+    }
+  }
+
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+    enableGyro();
+  }
+
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.start === 'function') {
+      tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false });
+      tg.onEvent('deviceOrientationChanged', () => {
+        const o = tg.DeviceOrientation;
+        if (o && typeof o.beta === 'number' && typeof o.gamma === 'number') {
+          onDeviceOrientation({
+            beta: (o.beta * 180) / Math.PI,
+            gamma: (o.gamma * 180) / Math.PI,
+          });
+        }
+      });
+    }
+  } catch (_) {}
+
+  window.addEventListener('click', () => {
+    enableGyro();
+    // Dissolving is now an intentional action, never an automatic cycle.
+    if (!manualDissolve && !inDissolve) {
+      manualDissolve = true;
+      cycleTime = DISSOLVE_START;
+    }
+  });
+
+  function rotateView(x, y, z, yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const x1 = x * cy - z * sy;
+    const z1 = x * sy + z * cy;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const y2 = y * cp - z1 * sp;
+    const z2 = y * sp + z1 * cp;
+    return [x1, y2, z2];
+  }
+
+  // Soft, rounded real-lotus petal silhouette with gentle domed apex
+  function lotusPoint(tier, i, u, v, bloom, breath) {
+    const phi = (2 * Math.PI * i) / tier.k + tier.offset;
+    const len = tier.len * (1 + breath * 0.02);
+    const tilt = mix(tier.closed, tier.open, bloom);
+    const angle = tilt - tier.curl * Math.pow(u, 1.6);
+
+    const profile = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.54)), 0.44);
+    const halfW = tier.wid * profile * 0.52; // Narrow petals; aligned layers preserve the same open gaps behind them.
+    const s = v * 2 - 1;
+    const w = s * halfW;
+
+    const cup = (1 - s * s) * 0.088 * Math.sin(Math.PI * u);
+    const rAlong = tier.baseR + u * len * Math.sin(angle) - cup * 0.52 * Math.cos(angle);
+    const yAlong = tier.y + u * len * Math.cos(angle) + cup * 0.62 * Math.sin(angle);
+
+    const cp = Math.cos(phi), sp = Math.sin(phi);
+    return [
+      rAlong * cp - w * sp,
+      yAlong,
+      rAlong * sp + w * cp,
+    ];
+  }
+
+  function lotusNormal(tier, i, u, v, bloom, breath) {
+    const eps = 0.02;
+    const p0 = lotusPoint(tier, i, u, v, bloom, breath);
+    const pu = lotusPoint(tier, i, clamp(u + eps, 0, 1), v, bloom, breath);
+    const pv = lotusPoint(tier, i, u, clamp(v + eps, 0, 1), bloom, breath);
+    const ux = pu[0] - p0[0], uy = pu[1] - p0[1], uz = pu[2] - p0[2];
+    const vx = pv[0] - p0[0], vy = pv[1] - p0[1], vz = pv[2] - p0[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    return [p0, [nx / l, ny / l, nz / l]];
+  }
+
+  function pinkColor(lum) {
+    const s = clamp(lum, 0, 1);
+    const r = Math.round(mix(28, 255, Math.pow(s, 0.68)));
+    const g = Math.round(mix(3, 232, Math.pow(Math.max(0, s - 0.36) / 0.64, 1.75)));
+    const b = Math.round(mix(18, 245, Math.pow(Math.max(0, s - 0.12) / 0.88, 1.08)));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function padColor(lum) {
+    const s = clamp(lum, 0, 1);
+    const r = Math.round(mix(6, 72, Math.pow(s, 1.5)));
+    const g = Math.round(mix(38, 224, Math.pow(s, 0.72)));
+    const b = Math.round(mix(28, 152, Math.pow(s, 0.95)));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function waterColor(wave, pinkGlow) {
+    const s = clamp(wave, 0, 1);
+    const r = Math.round(clamp(mix(6, 68, s) + pinkGlow * 175, 0, 255));
+    const g = Math.round(clamp(mix(28, 165, s) + pinkGlow * 42, 0, 255));
+    const b = Math.round(clamp(mix(58, 235, s) + pinkGlow * 90, 0, 255));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function putCell(x, y, z, ch, color, type) {
+    if (x < 0 || x >= cols || y < 0 || y >= rows) return;
+    const idx = y * cols + x;
+    if (z < zbuf[idx]) {
+      zbuf[idx] = z;
+      chBuf[idx] = ch;
+      colBuf[idx] = color;
+      typeBuf[idx] = type;
+    }
+  }
+
+  function renderScene(t, drawLotus = true, dissolveParticles = null, dt = 0) {
+    zbuf.fill(Infinity);
+    typeBuf.fill(0);
+
+    const bloom = ease((t - 0.35) / 4.2);
+    const breath = Math.sin(t * 1.4);
+    const yaw = 0.22 + tiltX;
+    const pitch = clamp(0.42 + tiltY, 0.24, 0.78);
+
+    const minDim = Math.min(width, height);
+    const scale = minDim * 0.40; // Slightly larger lotus while keeping it centered.
+    const ox = (cols - 1) * 0.5;
+    const oy = (rows - 1) * 0.49;
+
+    function project(x, y, z) {
+      const pr = rotateView(x, y, z, yaw, pitch);
+      const camZ = 4.2 - pr[2];
+      const persp = 3.3 / Math.max(0.8, camZ);
+      const sx = Math.round(ox + (pr[0] * persp * scale) / cellW);
+      const sy = Math.round(oy - (pr[1] * persp * scale) / cellH);
+      return [sx, sy, camZ];
+    }
+
+    const waterY = -0.22;
+    for (let ri = 14; ri <= 48; ri++) {
+      const r = (ri / 48) * 2.28;
+      const cnt = Math.round(98 * (r / 2.28) + 28);
+      const ringPhase = ri * 0.37;
+      for (let ai = 0; ai < cnt; ai++) {
+        const a = (ai / cnt) * Math.PI * 2 + ringPhase;
+        const wx = Math.cos(a) * r;
+        const wz = Math.sin(a) * r;
+        const ripple = Math.sin(r * 12.8 - t * 2.8);
+        const wy = waterY + ripple * 0.024;
+
+        const [sx, sy, camZ] = project(wx, wy, wz);
+        if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
+
+        const ef = clamp(1 - Math.pow(r / 2.28, 2.3), 0, 1);
+        const crest = Math.pow(Math.max(0, ripple), 1.25);
+        const wv = crest * ef;
+        if (wv < 0.16) continue;
+
+        const pinkGlow = Math.exp(-Math.pow(r - 0.95, 2) * 1.6) * wv * (drawLotus ? 0.72 * bloom : 0.12);
+        const ch = wv > 0.65 ? "\u2248" : (wv > 0.38 ? "~" : "-");
+        putCell(sx, sy, camZ, ch, waterColor(wv, pinkGlow), 4);
+      }
+    }
+
+    const padY = -0.14 + Math.sin(t * 1.55) * 0.01;
+    const padR = 1.18;
+    const notchAngle = Math.PI * 0.36;
+    for (let ri = 3; ri <= 29; ri++) {
+      const rn = ri / 29;
+      const r = rn * padR;
+      const cnt = Math.max(14, Math.round(96 * rn));
+      for (let ai = 0; ai < cnt; ai++) {
+        const a = (ai / cnt) * Math.PI * 2;
+        const diff = Math.abs(Math.atan2(Math.sin(a - notchAngle), Math.cos(a - notchAngle)));
+        if (diff < 0.25 && rn > 0.12) continue;
+
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const py = padY + Math.pow(rn, 3.4) * (0.038 + 0.010 * Math.sin(a * 10 + t));
+
+        const [sx, sy, camZ] = project(px, py, pz);
+        if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
+
+        const ul = clamp((rn - 0.38) / 0.45, 0.18, 1.0);
+        const vein = Math.pow(Math.max(0, Math.cos(a * 14)), 14) * 0.32;
+        const rim = rn > 0.90 ? 0.45 : 0.0;
+        const lum = clamp(ul * 0.58 + vein + rim, 0.12, 1.0);
+        const ch = rn > 0.94 ? "\u2022" : ((sx + sy) % 2 === 0 ? "\u00b7" : (vein > 0.14 ? "+" : ":"));
+        putCell(sx, sy, camZ, ch, padColor(lum), 3);
+      }
+    }
+
+    if (drawLotus) {
+      const uSteps = 26;
+      const vSteps = 18;
+      for (let ti = 0; ti < LOTUS_TIERS.length; ti++) {
+        const tier = LOTUS_TIERS[ti];
+        const td = ti * 0.07;
+        const localBloom = ease(clamp((bloom - td) / (1 - td * 0.7), 0, 1));
+
+        for (let i = 0; i < tier.k; i++) {
+          for (let ui = 1; ui <= uSteps; ui++) {
+            const u = ui / uSteps;
+            for (let vi = 0; vi <= vSteps; vi++) {
+              const v = vi / vSteps;
+              const s = Math.abs(v * 2 - 1);
+
+              const [p, n] = lotusNormal(tier, i, u, v, localBloom, breath);
+              const nr = rotateView(n[0], n[1], n[2], yaw, pitch);
+              const [sx, sy, camZ] = project(p[0], p[1], p[2]);
+              if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
+
+              const sign = nr[2] < 0 ? -1 : 1;
+              const dot = Math.max(0, (nr[0] * sign) * LIGHT[0] + (nr[1] * sign) * LIGHT[1] + (nr[2] * sign) * LIGHT[2]);
+              const rim = Math.pow(1 - Math.min(1, Math.abs(nr[2])), 2.2) * 0.38;
+              const bao = mix(0.06, 1.0, Math.pow(u, 0.72));
+              const edge = s > 0.87 ? 0.10 : 0.0;
+              const mid = s < 0.13 ? 0.08 : 0.0;
+              const tip = Math.pow(u, 2.6) * 0.20;
+              const spec = Math.pow(dot, 5.0) * 0.40;
+
+              const lum = clamp((0.03 + 0.72 * dot + spec + rim) * bao + edge * bao + mid * bao + tip, 0.03, 1.0);
+              if (lum < 0.11) continue;
+
+              const ch = WORD[(sx + sy * 3) % WORD.length];
+              putCell(sx, sy, camZ, ch, pinkColor(lum), 1);
+            }
+          }
+        }
+      }
+
+      for (let s = 0; s < 16; s++) {
+        const a = (s / 16) * Math.PI * 2 + t * 0.1;
+        const ring = s % 2 === 0 ? 0.05 : 0.10;
+        const [sx, sy, camZ] = project(Math.cos(a) * ring, 0.12 + (s % 2) * 0.03, Math.sin(a) * ring);
+        putCell(sx, sy, camZ - 0.05, s % 2 === 0 ? "\u2726" : "\u2022", s % 3 === 0 ? "#fff8d2" : "#ffce4e", 2);
+      }
+    }
+
+    ctx.fillStyle = '#02040a';
+    ctx.fillRect(0, 0, width, height);
+
+    const intro = ease(animationTime / 5.8);
+    const cx = width * 0.5;
+    const cy = height * 0.46;
+    const haloR = Math.min(width, height) * mix(0.24, 0.52, intro);
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, haloR);
+    grad.addColorStop(0, drawLotus
+      ? `rgba(255, 48, 132, ${0.15 * intro})`
+      : `rgba(42, 145, 210, ${0.09 * intro})`);
+    grad.addColorStop(0.48, `rgba(18, 52, 82, ${0.075 * intro})`);
+    grad.addColorStop(1, 'rgba(2, 4, 10, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // A restrained cinematic shaft of light slowly opens behind the scene.
+    const shaftX = cx + Math.sin(animationTime * 0.22) * width * 0.035;
+    const shaft = ctx.createRadialGradient(shaftX, height * 0.38, 0, shaftX, height * 0.38, haloR * 0.9);
+    shaft.addColorStop(0, `rgba(116, 153, 190, ${0.035 * intro})`);
+    shaft.addColorStop(1, 'rgba(2, 4, 10, 0)');
+    ctx.fillStyle = shaft;
+    ctx.fillRect(0, 0, width, height);
+
+    textCtx.clearRect(0, 0, width, height);
+    textCtx.globalAlpha = intro;
+    textCtx.font = `700 ${fontSize}px ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace`;
+    textCtx.textAlign = 'center';
+    textCtx.textBaseline = 'middle';
+
+    const startX = (width - (cols - 1) * cellW) * 0.5;
+    const startY = (height - (rows - 1) * cellH) * 0.5;
+
+      for (let y = 0; y < rows; y++) {
+      const py = startY + y * cellH;
+      const off = y * cols;
+      for (let x = 0; x < cols; x++) {
+        const idx = off + x;
+        if (typeBuf[idx] === 0) continue;
+        textCtx.fillStyle = colBuf[idx];
+        textCtx.fillText(chBuf[idx], startX + x * cellW, py);
+      }
+    }
+
+    if (dissolveParticles) {
+      const dtDissolve = t - DISSOLVE_START;
+      for (let i = 0; i < dissolveParticles.length; i++) {
+        const p = dissolveParticles[i];
+        if (p.alpha <= 0.01) continue;
+        if (dtDissolve >= p.delay) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt + Math.sin(t * 3.0 + p.phase) * 16 * dt;
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          p.alpha = Math.max(0, p.alpha - dt / p.life);
+        }
+        const age = dtDissolve - p.delay;
+        textCtx.globalAlpha = p.alpha * intro;
+        textCtx.fillStyle = (age >= 0 && age < 0.2) ? '#fff0f7' : p.color;
+        textCtx.fillText(p.ch, p.x, p.y);
+      }
+    }
+    textCtx.globalAlpha = 1;
+
+    glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+    const mobileGlow = width < 700;
+    glowCtx.filter = mobileGlow ? 'blur(5px)' : 'blur(3.5px)';
+    glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+    glowCtx.filter = 'none';
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (mobileGlow ? 0.92 : 0.65) * intro;
+    ctx.drawImage(glowCanvas, 0, 0, width, height);
+    if (mobileGlow) {
+      // A wider, faint bloom restores the soft pink halo on phone displays.
+      ctx.globalAlpha = 0.28 * intro;
+      glowCtx.filter = 'blur(9px)';
+      glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+      glowCtx.filter = 'none';
+      ctx.drawImage(glowCanvas, 0, 0, width, height);
+    }
+    ctx.restore();
+
+    ctx.globalAlpha = intro;
+    ctx.drawImage(textCanvas, 0, 0, width, height);
+    ctx.globalAlpha = 1;
+  }
+
+  function spawnLotusParticles() {
+    particles = [];
+    const startX = (width - (cols - 1) * cellW) * 0.5;
+    const startY = (height - (rows - 1) * cellH) * 0.5;
+    const cx = width * 0.5;
+    const cy = height * 0.44;
+
+    for (let y = 0; y < rows; y++) {
+      const py = startY + y * cellH;
+      const off = y * cols;
+      for (let x = 0; x < cols; x++) {
+        const idx = off + x;
+        if (typeBuf[idx] !== 1 && typeBuf[idx] !== 2) continue;
+        const px = startX + x * cellW;
+        const dx = px - cx;
+        const dy = py - cy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const speed = 22 + Math.random() * 80 + dist * 0.14;
+        const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.8;
+        const delay = clamp(((px / width) * 0.45 + (1 - py / height) * 0.35 + Math.random() * 0.35), 0, 1.0);
+
+        particles.push({
+          x: px,
+          y: py,
+          vx: Math.cos(angle) * speed + (Math.random() - 0.3) * 18,
+          vy: Math.sin(angle) * speed - 22 - Math.random() * 26,
+          ch: chBuf[idx],
+          color: colBuf[idx],
+          phase: Math.random() * Math.PI * 2,
+          alpha: 1,
+          life: 1.5 + Math.random() * 0.9,
+          delay,
+        });
+      }
+    }
+  }
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+
+    // A softer time-based follow keeps the lotus floating instead of snapping.
+    const tiltFollow = Math.min(1, dt * 3.8);
+    tiltX += (targetTiltX - tiltX) * tiltFollow;
+    tiltY += (targetTiltY - tiltY) * tiltFollow;
+
+    animationTime += dt;
+
+    if (manualDissolve) {
+      cycleTime += dt;
+      if (cycleTime >= CYCLE_SEC) {
+        manualDissolve = false;
+        cycleTime = 0;
+        inDissolve = false;
+        particles = [];
+      }
+    }
+
+    if (!manualDissolve) {
+      inDissolve = false;
+      renderScene(animationTime, true, null, dt);
+    } else {
+      if (!inDissolve) {
+        if (particles.length === 0) {
+          renderScene(DISSOLVE_START - 0.01, true, null, dt);
+          spawnLotusParticles();
+        }
+        inDissolve = true;
+      }
+      renderScene(cycleTime, false, particles, dt);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
