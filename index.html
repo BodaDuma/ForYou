@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#02040a">
+<title>для тебе</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#02040a;touch-action:manipulation}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Анімований ASCII-лотос"></canvas>
+<script>
+(() => {
+  const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+  const glyphs='для·тебе·';
+  let w=0,h=0,dpr=1,tiltX=0,tiltY=0,targetX=0,targetY=0,last=0,elapsed=0;
+  const petals=[];
+  for(let layer=0;layer<3;layer++){
+    const count=[6,8,10][layer];
+    for(let i=0;i<count;i++)petals.push({layer,i,count,delay:layer*.42+(i%3)*.055});
+  }
+  function resize(){
+    dpr=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  addEventListener('resize',resize);resize();
+  addEventListener('pointermove',e=>{
+    targetX=(e.clientX/w-.5)*.32;targetY=(e.clientY/h-.5)*.2;
+  },{passive:true});
+  addEventListener('pointerleave',()=>{targetX=targetY=0},{passive:true});
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+  function ease(v){v=clamp(v,0,1);return v*v*(3-2*v)}
+  function petalPath(len,width,open){
+    const tipY=-len*open;
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.bezierCurveTo(-width*.9,-len*.18,-width*1.02,tipY*.72,0,tipY);
+    ctx.bezierCurveTo(width*1.02,tipY*.72,width*.9,-len*.18,0,0);
+    ctx.closePath();
+  }
+  function drawPetal(p,t,cx,cy,scale){
+    const phase=(t-p.delay)/2.4;
+    const open=ease(phase);
+    if(open<=0)return;
+    const layer=p.layer;
+    const len=scale*[.48,.68,.84][layer];
+    const width=len*[.30,.34,.32][layer];
+    const angle=(Math.PI*2*p.i/p.count)+(layer===1?Math.PI/8:layer===2?Math.PI/10:0);
+    const spread=[.20,.57,.94][layer];
+    const lift=[.22,.11,0][layer];
+    ctx.save();
+    ctx.translate(cx,cy+lift*scale);
+    ctx.rotate(angle+tiltX*(layer+1)*.35);
+    ctx.rotate((1-open)*.48);
+    ctx.scale(.18+open*.82,.18+open*.82);
+    petalPath(len,width,.28+spread*.72*open);
+    const g=ctx.createLinearGradient(0,-len,0,0);
+    g.addColorStop(0,layer===0?'#fff0f7':'#ffb4d6');
+    g.addColorStop(.38,layer===2?'#f0449a':'#ec5aab');
+    g.addColorStop(1,'#681c59');
+    ctx.fillStyle=g;ctx.shadowColor='#ff3c9c';ctx.shadowBlur=18;
+    ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.save();petalPath(len,width,.28+spread*.72*open);ctx.clip();
+    ctx.font='600 '+Math.max(5,scale*.018)+'px ui-monospace,monospace';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let y=-len;y<0;y+=Math.max(7,scale*.026)){
+      const f=clamp(-y/len,0,1),half=width*Math.sin(Math.PI*f)*.9;
+      for(let x=-half;x<=half;x+=Math.max(5,scale*.019)){
+        const light=clamp(.25+f*.48+Math.sin(x*13+y*9)*.08,0,1);
+        ctx.fillStyle='rgba(255,235,248,'+light+')';
+        const k=Math.abs(Math.floor((x+half)/Math.max(5,scale*.019))+Math.floor((-y)/Math.max(7,scale*.026))*3)%glyphs.length;
+        ctx.fillText(glyphs[k],x,y);
+      }
+    }
+    ctx.restore();ctx.restore();ctx.restore();
+  }
+  function frame(ts){
+    if(!last)last=ts;
+    const dt=Math.min(.05,(ts-last)/1000);last=ts;
+    elapsed+=dt;
+    tiltX+=(targetX-tiltX)*dt*3.5;tiltY+=(targetY-tiltY)*dt*3.5;
+    const cycle=13.5,phase=elapsed%cycle;
+    const opening=Math.min(phase,cycle-phase);
+    ctx.fillStyle='#02040a';ctx.fillRect(0,0,w,h);
+    const cx=w*.5,cy=h*.53,scale=Math.min(w,h)*.48;
+    const halo=ctx.createRadialGradient(cx,cy,2,cx,cy,scale*1.5);
+    halo.addColorStop(0,'rgba(240,48,133,.12)');halo.addColorStop(.55,'rgba(34,73,112,.045)');halo.addColorStop(1,'rgba(2,4,10,0)');
+    ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);
+    for(let r=0;r<5;r++){
+      const rr=scale*(.35+r*.19)+Math.sin(elapsed*1.4-r*.7)*5;
+      ctx.beginPath();ctx.ellipse(cx,cy+scale*.36,rr,rr*.16,0,0,Math.PI*2);
+      ctx.strokeStyle='rgba(74,157,208,'+(0.09-r*.012)+')';ctx.lineWidth=1;ctx.stroke();
+    }
+    ctx.save();ctx.translate(0,tiltY*scale*.25);
+    for(const p of petals)drawPetal(p,opening,cx,cy,scale);
+    ctx.restore();
+    const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,scale*.18);
+    glow.addColorStop(0,'#fff2c7');glow.addColorStop(.22,'#ffbd62');glow.addColorStop(1,'rgba(255,126,74,0)');
+    ctx.fillStyle=glow;ctx.beginPath();ctx.arc(cx,cy,scale*.16,0,Math.PI*2);ctx.fill();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
