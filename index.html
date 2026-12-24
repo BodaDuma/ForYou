@@ -283,7 +283,7 @@
 
     const bloom = ease((t - 0.35) / 4.2);
     const breath = Math.sin(t * 1.4);
-    const yaw = t * 0.28 + 0.22 + tiltX;
+    const yaw = 0.22 + tiltX;
     const pitch = clamp(0.42 + tiltY, 0.24, 0.78);
 
     const minDim = Math.min(width, height);
