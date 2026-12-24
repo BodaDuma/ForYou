@@ -224,7 +224,7 @@
     const angle = tilt - tier.curl * Math.pow(u, 1.6);
 
     const profile = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.54)), 0.44);
-    const halfW = tier.wid * profile * 0.72; // Narrow each petal to leave visible negative space between neighbors.
+    const halfW = tier.wid * profile * 0.38; // Keep each petal physically separate, with broad empty gaps between neighbors.
     const s = v * 2 - 1;
     const w = s * halfW;
 
