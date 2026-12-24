@@ -416,17 +416,29 @@
     ctx.fillStyle = '#02040a';
     ctx.fillRect(0, 0, width, height);
 
+    const intro = ease(animationTime / 5.8);
     const cx = width * 0.5;
     const cy = height * 0.46;
-    const haloR = Math.min(width, height) * 0.48;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, haloR);
-    grad.addColorStop(0, drawLotus ? 'rgba(255, 48, 132, 0.11)' : 'rgba(42, 145, 210, 0.07)');
-    grad.addColorStop(0.5, 'rgba(18, 52, 82, 0.06)');
+    const haloR = Math.min(width, height) * mix(0.24, 0.52, intro);
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, haloR);
+    grad.addColorStop(0, drawLotus
+      ? `rgba(255, 48, 132, ${0.15 * intro})`
+      : `rgba(42, 145, 210, ${0.09 * intro})`);
+    grad.addColorStop(0.48, `rgba(18, 52, 82, ${0.075 * intro})`);
     grad.addColorStop(1, 'rgba(2, 4, 10, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
+    // A restrained cinematic shaft of light slowly opens behind the scene.
+    const shaftX = cx + Math.sin(animationTime * 0.22) * width * 0.035;
+    const shaft = ctx.createRadialGradient(shaftX, height * 0.38, 0, shaftX, height * 0.38, haloR * 0.9);
+    shaft.addColorStop(0, `rgba(116, 153, 190, ${0.035 * intro})`);
+    shaft.addColorStop(1, 'rgba(2, 4, 10, 0)');
+    ctx.fillStyle = shaft;
+    ctx.fillRect(0, 0, width, height);
+
     textCtx.clearRect(0, 0, width, height);
+    textCtx.globalAlpha = intro;
     textCtx.font = `700 ${fontSize}px ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace`;
     textCtx.textAlign = 'center';
     textCtx.textBaseline = 'middle';
@@ -458,12 +470,12 @@
           p.alpha = Math.max(0, p.alpha - dt / p.life);
         }
         const age = dtDissolve - p.delay;
-        textCtx.globalAlpha = p.alpha;
+        textCtx.globalAlpha = p.alpha * intro;
         textCtx.fillStyle = (age >= 0 && age < 0.2) ? '#fff0f7' : p.color;
         textCtx.fillText(p.ch, p.x, p.y);
       }
-      textCtx.globalAlpha = 1;
     }
+    textCtx.globalAlpha = 1;
 
     glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
     const mobileGlow = width < 700;
@@ -473,11 +485,11 @@
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = mobileGlow ? 0.92 : 0.65;
+    ctx.globalAlpha = (mobileGlow ? 0.92 : 0.65) * intro;
     ctx.drawImage(glowCanvas, 0, 0, width, height);
     if (mobileGlow) {
       // A wider, faint bloom restores the soft pink halo on phone displays.
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = 0.28 * intro;
       glowCtx.filter = 'blur(9px)';
       glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
       glowCtx.filter = 'none';
@@ -485,7 +497,9 @@
     }
     ctx.restore();
 
+    ctx.globalAlpha = intro;
     ctx.drawImage(textCanvas, 0, 0, width, height);
+    ctx.globalAlpha = 1;
   }
 
   function spawnLotusParticles() {
