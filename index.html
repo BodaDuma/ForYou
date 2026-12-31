@@ -22,10 +22,29 @@
     width: 100%;
     height: 100%;
   }
+
+  #scene-switcher { position: fixed; z-index: 20; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); font: 600 12px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #eaf2ff; }
+  #background-toggle { border: 1px solid rgba(164,190,232,.28); border-radius: 999px; padding: 11px 15px; color: inherit; background: rgba(8,15,30,.72); box-shadow: 0 8px 28px rgba(0,0,0,.24); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer; letter-spacing: .04em; }
+  #background-toggle:focus-visible, .background-option:focus-visible { outline: 2px solid #8ebcff; outline-offset: 3px; }
+  #background-menu { position: absolute; top: calc(100% + 8px); right: 0; display: grid; gap: 5px; min-width: 164px; padding: 7px; border: 1px solid rgba(164,190,232,.2); border-radius: 16px; background: rgba(7,13,27,.9); box-shadow: 0 14px 42px rgba(0,0,0,.38); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+  #background-menu[hidden] { display: none; }
+  .background-option { border: 0; border-radius: 10px; padding: 11px 12px; text-align: left; color: #dce8ff; background: transparent; font: inherit; cursor: pointer; }
+  .background-option:hover, .background-option[aria-pressed="true"] { background: rgba(112,151,214,.18); color: #fff; }
+  @media (max-width: 480px) { #scene-switcher { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); } #background-toggle { padding: 10px 13px; } }
+
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="????? ?? ??????? ?? ???? ? ???????"></canvas>
+<canvas id="c" aria-label="Анімований фон ForYou"></canvas>
+
+<div id="scene-switcher">
+  <button id="background-toggle" type="button" aria-expanded="false" aria-controls="background-menu">ФОНИ&nbsp;⌄</button>
+  <div id="background-menu" hidden>
+    <button class="background-option" type="button" data-background="lotus" aria-pressed="true">Лотос</button>
+    <button class="background-option" type="button" data-background="newyear" aria-pressed="false">Новий рік</button>
+  </div>
+</div>
+
 <script>
 (() => {
   try {
@@ -198,7 +217,8 @@
     }
   } catch (_) {}
 
-  window.addEventListener('click', () => {
+  window.addEventListener('click', (event) => {
+    if (event.target.closest('#scene-switcher')) return;
     enableGyro();
     // Dissolving is now an intentional action, never an automatic cycle.
     if (!manualDissolve && !inDissolve) {
@@ -596,6 +616,222 @@
     }
   }
 
+
+  let activeBackground = 'lotus';
+  let newYearTarget;
+  let celebrationStartedAt = null;
+  const backgroundToggle = document.getElementById('background-toggle');
+  const backgroundMenu = document.getElementById('background-menu');
+  const backgroundOptions = Array.from(document.querySelectorAll('.background-option'));
+  const FORYOU = 'foryou';
+  const NY_COLORS = ['#77e7b2', '#9bd7ff', '#f2d58b', '#ff667f', '#6e9cff'];
+
+  function nextNewYear() {
+    const now = new Date();
+    // On New Year's Day the celebration is already over: keep the tree visible.
+    if (now.getMonth() === 0 && now.getDate() === 1) return null;
+    return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
+  }
+
+  function setBackground(name) {
+    activeBackground = name;
+    backgroundMenu.hidden = true;
+    backgroundToggle.setAttribute('aria-expanded', 'false');
+    backgroundOptions.forEach((option) => option.setAttribute('aria-pressed', String(option.dataset.background === name)));
+    if (name === 'newyear') {
+      newYearTarget = nextNewYear();
+      celebrationStartedAt = null;
+      lastTs = 0;
+    } else {
+      manualDissolve = false;
+      inDissolve = false;
+      cycleTime = 0;
+      particles = [];
+      // Restart the lotus growth sequence after leaving the New Year scene.
+      animationTime = 0;
+      lastTs = 0;
+    }
+  }
+
+  backgroundToggle.addEventListener('click', () => {
+    backgroundMenu.hidden = !backgroundMenu.hidden;
+    backgroundToggle.setAttribute('aria-expanded', String(!backgroundMenu.hidden));
+  });
+  backgroundOptions.forEach((option) => option.addEventListener('click', () => setBackground(option.dataset.background)));
+  document.addEventListener('pointerdown', (event) => {
+    if (!event.target.closest('#scene-switcher')) {
+      backgroundMenu.hidden = true;
+      backgroundToggle.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  function drawNewYear(ts) {
+    if (!newYearTarget) newYearTarget = nextNewYear();
+    const remaining = newYearTarget.getTime() - Date.now();
+    const bg = ctx.createLinearGradient(0, 0, width, height);
+    bg.addColorStop(0, '#050b1b');
+    bg.addColorStop(.55, '#07152a');
+    bg.addColorStop(1, '#02050e');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 78; i++) {
+      const x = ((i * 197.3) % 997) / 997 * width;
+      const y = ((i * 83.7) % 991) / 991 * height;
+      ctx.globalAlpha = .35 + .35 * (1 + Math.sin(ts * .0012 + i * 1.7));
+      ctx.fillStyle = i % 5 === 0 ? '#9dc9ff' : '#d9e8ff';
+      ctx.font = Math.max(5, fontSize * .72) + 'px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(i % 3 === 0 ? '.' : '·', x, y);
+    }
+    ctx.globalAlpha = 1;
+
+    if (remaining > 0) {
+      const days = Math.floor(remaining / 86400000);
+      const hours = String(Math.floor((remaining % 86400000) / 3600000)).padStart(2, '0');
+      const minutes = String(Math.floor((remaining % 3600000) / 60000)).padStart(2, '0');
+      const seconds = String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0');
+      const timerText = (days > 0 ? days + 'д ' : '') + hours + ':' + minutes + ':' + seconds;
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальний час';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(182,207,241,.78)';
+      ctx.font = '600 ' + Math.max(11, Math.min(15, width * .018)) + 'px system-ui, sans-serif';
+      ctx.fillText('ДО НОВОГО РОКУ', width / 2, height * .36);
+      ctx.fillStyle = '#eff6ff';
+      ctx.shadowColor = 'rgba(111,164,255,.45)';
+      ctx.shadowBlur = 24;
+      const timerSize = days > 0 ? Math.max(26, Math.min(64, width * .052)) : Math.max(34, Math.min(76, width * .085));
+      ctx.font = '300 ' + timerSize + 'px ui-monospace, monospace';
+      ctx.fillText(timerText, width / 2, height * .47);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(164,190,226,.58)';
+      ctx.font = '500 ' + Math.max(9, Math.min(12, width * .014)) + 'px ui-monospace, monospace';
+      ctx.fillText('ТВОЯ ЛОКАЛЬНА ЧАСОВА ЗОНА · ' + tz, width / 2, height * .54);
+      const wordSize = Math.max(8, Math.min(12, fontSize * 1.15));
+      ctx.font = '700 ' + wordSize + 'px ui-monospace, monospace';
+      for (let i = 0; i < 30; i++) {
+        ctx.fillStyle = NY_COLORS[i % NY_COLORS.length];
+        ctx.globalAlpha = .48 + .2 * Math.sin(ts * .001 + i);
+        ctx.fillText(FORYOU[i % FORYOU.length], width / 2 + (i - 14.5) * wordSize * .68, height * .63);
+      }
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    if (celebrationStartedAt === null) celebrationStartedAt = ts;
+    const elapsed = ts - celebrationStartedAt;
+    if (elapsed < 7200) drawAsciiFireworks(elapsed);
+    else drawAsciiTree(ts);
+  }
+
+  function drawAsciiFireworks(elapsed) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const size = Math.max(9, Math.min(17, fontSize * 1.55));
+    ctx.font = '700 ' + size + 'px ui-monospace, monospace';
+    const bursts = [
+      { x: width * .24, y: height * .34, start: 0, color: '#ff6b86' },
+      { x: width * .72, y: height * .27, start: 650, color: '#72baff' },
+      { x: width * .49, y: height * .43, start: 1450, color: '#f6d27d' },
+      { x: width * .82, y: height * .48, start: 2700, color: '#8de4bd' }
+    ];
+    bursts.forEach((burst, b) => {
+      const age = elapsed - burst.start;
+      if (age < 0 || age > 2600) return;
+      const progress = age / 2600;
+      const radius = Math.min(width, height) * (.025 + progress * .17);
+      const alpha = Math.max(0, 1 - progress);
+      for (let i = 0; i < 28; i++) {
+        const angle = (i / 28) * Math.PI * 2 + b * .19;
+        const wobble = 1 + .08 * Math.sin(i * 2.1 + age * .008);
+        const x = burst.x + Math.cos(angle) * radius * wobble;
+        const y = burst.y + Math.sin(angle) * radius * wobble;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = i % 4 === 0 ? '#fff1bd' : (i % 2 === 0 ? burst.color : '#a9caff');
+        ctx.fillText(FORYOU[(i + Math.floor(age / 90)) % FORYOU.length], x, y);
+      }
+      ctx.globalAlpha = alpha * .8;
+      ctx.fillStyle = '#fff4d0';
+      ctx.fillText(FORYOU[(b + Math.floor(age / 140)) % FORYOU.length], burst.x, burst.y);
+    });
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(220,235,255,.8)';
+    ctx.font = '600 ' + Math.max(12, Math.min(18, width * .022)) + 'px system-ui, sans-serif';
+    ctx.fillText('З НОВИМ РОКОМ!', width / 2, height * .82);
+  }
+
+  function drawAsciiTree(ts) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const minDim = Math.min(width, height);
+    const size = Math.max(7, Math.min(13, minDim / 66));
+    ctx.font = '700 ' + size + 'px ui-monospace, monospace';
+    const stepX = size * .72;
+    const stepY = size * 1.08;
+    const cx = width / 2;
+    const top = height * .205;
+    const treeHeight = Math.min(height * .53, width * .66);
+    const rows = Math.max(13, Math.floor(treeHeight / stepY));
+    const maxSpan = Math.min(width * .31, treeHeight * .47);
+
+    function glyph(x, y, index, color, alpha, scale) {
+      ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+      ctx.fillStyle = color;
+      ctx.font = '700 ' + (size * (scale || 1)) + 'px ui-monospace, monospace';
+      ctx.fillText(FORYOU[((index % 6) + 6) % 6], x, y);
+    }
+
+    const strands = Math.max(18, Math.floor(width / (size * 2.4)));
+    for (let i = 0; i <= strands; i++) {
+      const t = i / strands;
+      const y = top * t + Math.sin(t * Math.PI) * height * .035;
+      const c = i % 2 === 0 ? '#ff596f' : '#6da8ff';
+      glyph(cx * t, y, i, c, .9, .9);
+      glyph(width - cx * t, y, i + 3, i % 2 === 0 ? '#6da8ff' : '#ff596f', .9, .9);
+    }
+
+    for (let row = 0; row < rows; row++) {
+      const t = row / Math.max(1, rows - 1);
+      const y = top + row * stepY;
+      const span = maxSpan * t;
+      const count = Math.max(1, Math.floor((span * 2) / stepX));
+      for (let col = 0; col <= count; col++) {
+        const x = cx - span + col * stepX;
+        const edge = col === 0 || col === count;
+        const green = row % 3 === 0 ? '#a0e8c2' : (row % 3 === 1 ? '#58c99b' : '#78d9a9');
+        glyph(x, y, row + col, edge ? '#b7f0d0' : green, .92, .95);
+      }
+      if (row > 1 && row % 2 === 0) {
+        const gx = cx + Math.sin(row * .72) * span * .78;
+        glyph(gx, y, row, row % 4 === 0 ? '#ff536d' : '#5797ff', 1, 1.12);
+        if (row % 4 === 0) {
+          const gx2 = cx - Math.sin(row * .72) * span * .62;
+          glyph(gx2, y + stepY * .45, row + 2, '#5797ff', .95, 1.05);
+        }
+      }
+    }
+
+    for (let row = 0; row < 4; row++) {
+      glyph(cx - stepX, top + rows * stepY + row * stepY, row, '#b88962', .95);
+      glyph(cx, top + rows * stepY + row * stepY, row + 1, '#d6a477', .95);
+      glyph(cx + stepX, top + rows * stepY + row * stepY, row + 2, '#b88962', .95);
+    }
+    glyph(cx, top - stepY * .75, 0, '#ffe39a', 1, 1.45);
+    for (let i = 0; i < 14; i++) {
+      const y = top + (i / 14) * treeHeight;
+      const span = maxSpan * (i / 14);
+      const side = i % 2 === 0 ? -1 : 1;
+      glyph(cx + side * span * .9, y, i + 4, i % 2 === 0 ? '#ff536d' : '#5797ff', .98, 1.18);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(222,235,255,.84)';
+    ctx.font = '600 ' + Math.max(11, Math.min(16, width * .02)) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('З НОВИМ РОКОМ', width / 2, Math.min(height - 24, top + treeHeight + stepY * 5));
+  }
+
   function tick(ts) {
     if (!lastTs) lastTs = ts;
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
@@ -607,6 +843,12 @@
     tiltY += (targetTiltY - tiltY) * tiltFollow;
 
     animationTime += dt;
+
+    if (activeBackground === 'newyear') {
+      drawNewYear(ts);
+      requestAnimationFrame(tick);
+      return;
+    }
 
     if (manualDissolve) {
       cycleTime += dt;
@@ -640,3 +882,5 @@
 </script>
 </body>
 </html>
+
+[executed on device: parrot (aa3f10f6-b5ae-42d0-bad8-450d4008bc4c)]
