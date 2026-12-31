@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -23,7 +23,7 @@
     height: 100%;
   }
 
-  #scene-switcher { position: fixed; z-index: 20; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); font: 600 12px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #eaf2ff; }
+  #scene-switcher { position: fixed; z-index: 20; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); font: 600 12px/1.2 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: #eaf2ff; }
   #background-toggle { border: 1px solid rgba(164,190,232,.28); border-radius: 999px; padding: 11px 15px; color: inherit; background: rgba(8,15,30,.72); box-shadow: 0 8px 28px rgba(0,0,0,.24); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer; letter-spacing: .04em; }
   #background-toggle:focus-visible, .background-option:focus-visible { outline: 2px solid #8ebcff; outline-offset: 3px; }
   #background-menu { position: absolute; top: calc(100% + 8px); right: 0; display: grid; gap: 5px; min-width: 164px; padding: 7px; border: 1px solid rgba(164,190,232,.2); border-radius: 16px; background: rgba(7,13,27,.9); box-shadow: 0 14px 42px rgba(0,0,0,.38); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
@@ -38,10 +38,10 @@
 <canvas id="c" aria-label="Анімований фон ForYou"></canvas>
 
 <div id="scene-switcher">
-  <button id="background-toggle" type="button" aria-expanded="false" aria-controls="background-menu">ФОНИ&nbsp;⌄</button>
+  <button id="background-toggle" type="button" aria-expanded="false" aria-controls="background-menu">BACKGROUNDS&nbsp;⌄</button>
   <div id="background-menu" hidden>
-    <button class="background-option" type="button" data-background="lotus" aria-pressed="true">Лотос</button>
-    <button class="background-option" type="button" data-background="newyear" aria-pressed="false">Новий рік</button>
+    <button class="background-option" type="button" data-background="lotus" aria-pressed="true">Lotus</button>
+    <button class="background-option" type="button" data-background="newyear" aria-pressed="false">New Year</button>
   </div>
 </div>
 
@@ -626,6 +626,45 @@
   const FORYOU = 'foryou';
   const NY_COLORS = ['#77e7b2', '#9bd7ff', '#f2d58b', '#ff667f', '#6e9cff'];
 
+  const translations = {
+    uk: { backgrounds: 'ФОНИ', lotus: 'Лотос', newyear: 'Новий рік', until: 'ДО НОВОГО РОКУ', timezone: 'ТВІЙ МІСЦЕВИЙ ЧАС', newYear: 'З НОВИМ РОКОМ!' },
+    ru: { backgrounds: 'ФОНЫ', lotus: 'Лотос', newyear: 'Новый год', until: 'ДО НОВОГО ГОДА', timezone: 'ТВОЁ МЕСТНОЕ ВРЕМЯ', newYear: 'С НОВЫМ ГОДОМ!' },
+    en: { backgrounds: 'BACKGROUNDS', lotus: 'Lotus', newyear: 'New Year', until: 'COUNTDOWN TO NEW YEAR', timezone: 'YOUR LOCAL TIME', newYear: 'HAPPY NEW YEAR!' }
+  };
+
+  function detectLanguage() {
+    const locales = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
+    for (const locale of locales) {
+      try {
+        const parsed = new Intl.Locale(locale);
+        if (parsed.region === 'UA' || parsed.language === 'uk') return 'uk';
+        if (parsed.region === 'RU' || parsed.language === 'ru') return 'ru';
+      } catch (_) {}
+    }
+    return 'en';
+  }
+
+  const language = detectLanguage();
+  const tr = translations[language];
+  document.documentElement.lang = language;
+  backgroundToggle.textContent = tr.backgrounds + ' ⌄';
+  backgroundOptions.forEach((option) => {
+    option.textContent = option.dataset.background === 'lotus' ? tr.lotus : tr.newyear;
+  });
+
+  // Fixed, seeded positions keep the star field irregular without making it look like ASCII garland.
+  const stars = Array.from({ length: 112 }, (_, i) => {
+    const seeded = Math.sin((i + 1) * 127.1 + 311.7) * 43758.5453;
+    const seeded2 = Math.sin((i + 1) * 269.5 + 183.3) * 24634.6345;
+    const seeded3 = Math.sin((i + 1) * 78.233 + 91.7) * 56445.234;
+    return {
+      x: (seeded - Math.floor(seeded)) * 0.96 + 0.02,
+      y: (seeded2 - Math.floor(seeded2)) * 0.96 + 0.02,
+      phase: (seeded3 - Math.floor(seeded3)) * Math.PI * 2,
+      size: 0.6 + ((seeded3 - Math.floor(seeded3)) * 1.1)
+    };
+  });
+
   function nextNewYear() {
     const now = new Date();
     // On New Year's Day the celebration is already over: keep the tree visible.
@@ -667,7 +706,7 @@
 
   function drawNewYear(ts) {
     if (!newYearTarget) newYearTarget = nextNewYear();
-    const remaining = newYearTarget.getTime() - Date.now();
+    const remaining = newYearTarget ? newYearTarget.getTime() - Date.now() : 0;
     const bg = ctx.createLinearGradient(0, 0, width, height);
     bg.addColorStop(0, '#050b1b');
     bg.addColorStop(.55, '#07152a');
@@ -675,16 +714,16 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
-    for (let i = 0; i < 78; i++) {
-      const x = ((i * 197.3) % 997) / 997 * width;
-      const y = ((i * 83.7) % 991) / 991 * height;
-      ctx.globalAlpha = .35 + .35 * (1 + Math.sin(ts * .0012 + i * 1.7));
-      ctx.fillStyle = i % 5 === 0 ? '#9dc9ff' : '#d9e8ff';
-      ctx.font = Math.max(5, fontSize * .72) + 'px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(i % 3 === 0 ? '.' : '·', x, y);
-    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    stars.forEach((star, i) => {
+      const x = star.x * width;
+      const y = star.y * height;
+      ctx.globalAlpha = .18 + .42 * (0.5 + 0.5 * Math.sin(ts * .0007 + star.phase));
+      ctx.fillStyle = i % 7 === 0 ? '#9dc9ff' : '#d9e8ff';
+      ctx.font = (5 + star.size * 2.2) + 'px Arial, sans-serif';
+      ctx.fillText(i % 9 === 0 ? '+' : (i % 4 === 0 ? '*' : '·'), x, y);
+    });
     ctx.globalAlpha = 1;
 
     if (remaining > 0) {
@@ -698,19 +737,19 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(182,207,241,.78)';
       ctx.font = '600 ' + Math.max(11, Math.min(15, width * .018)) + 'px system-ui, sans-serif';
-      ctx.fillText('ДО НОВОГО РОКУ', width / 2, height * .36);
+      ctx.fillText(tr.until, width / 2, height * .36);
       ctx.fillStyle = '#eff6ff';
       ctx.shadowColor = 'rgba(111,164,255,.45)';
       ctx.shadowBlur = 24;
       const timerSize = days > 0 ? Math.max(26, Math.min(64, width * .052)) : Math.max(34, Math.min(76, width * .085));
-      ctx.font = '300 ' + timerSize + 'px ui-monospace, monospace';
+      ctx.font = '300 ' + timerSize + 'px system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
       ctx.fillText(timerText, width / 2, height * .47);
       ctx.shadowBlur = 0;
       ctx.fillStyle = 'rgba(164,190,226,.58)';
-      ctx.font = '500 ' + Math.max(9, Math.min(12, width * .014)) + 'px ui-monospace, monospace';
-      ctx.fillText('ТВОЯ ЛОКАЛЬНА ЧАСОВА ЗОНА · ' + tz, width / 2, height * .54);
+      ctx.font = '500 ' + Math.max(9, Math.min(12, width * .014)) + 'px system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
+      ctx.fillText(tr.timezone + ' · ' + tz, width / 2, height * .54);
       const wordSize = Math.max(8, Math.min(12, fontSize * 1.15));
-      ctx.font = '700 ' + wordSize + 'px ui-monospace, monospace';
+      ctx.font = '600 ' + wordSize + 'px Arial, Helvetica, sans-serif';
       for (let i = 0; i < 30; i++) {
         ctx.fillStyle = NY_COLORS[i % NY_COLORS.length];
         ctx.globalAlpha = .48 + .2 * Math.sin(ts * .001 + i);
@@ -730,7 +769,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const size = Math.max(9, Math.min(17, fontSize * 1.55));
-    ctx.font = '700 ' + size + 'px ui-monospace, monospace';
+    ctx.font = '500 ' + size + 'px Arial, Helvetica, sans-serif';
     const bursts = [
       { x: width * .24, y: height * .34, start: 0, color: '#ff6b86' },
       { x: width * .72, y: height * .27, start: 650, color: '#72baff' },
@@ -759,7 +798,7 @@
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(220,235,255,.8)';
     ctx.font = '600 ' + Math.max(12, Math.min(18, width * .022)) + 'px system-ui, sans-serif';
-    ctx.fillText('З НОВИМ РОКОМ!', width / 2, height * .82);
+    ctx.fillText(tr.newYear, width / 2, height * .82);
   }
 
   function drawAsciiTree(ts) {
@@ -767,7 +806,7 @@
     ctx.textBaseline = 'middle';
     const minDim = Math.min(width, height);
     const size = Math.max(7, Math.min(13, minDim / 66));
-    ctx.font = '700 ' + size + 'px ui-monospace, monospace';
+    ctx.font = '500 ' + size + 'px Arial, Helvetica, sans-serif';
     const stepX = size * .72;
     const stepY = size * 1.08;
     const cx = width / 2;
@@ -779,7 +818,7 @@
     function glyph(x, y, index, color, alpha, scale) {
       ctx.globalAlpha = alpha === undefined ? 1 : alpha;
       ctx.fillStyle = color;
-      ctx.font = '700 ' + (size * (scale || 1)) + 'px ui-monospace, monospace';
+      ctx.font = '500 ' + (size * (scale || 1)) + 'px Arial, Helvetica, sans-serif';
       ctx.fillText(FORYOU[((index % 6) + 6) % 6], x, y);
     }
 
@@ -829,7 +868,7 @@
     ctx.fillStyle = 'rgba(222,235,255,.84)';
     ctx.font = '600 ' + Math.max(11, Math.min(16, width * .02)) + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('З НОВИМ РОКОМ', width / 2, Math.min(height - 24, top + treeHeight + stepY * 5));
+    ctx.fillText(tr.newYear, width / 2, Math.min(height - 24, top + treeHeight + stepY * 5));
   }
 
   function tick(ts) {
